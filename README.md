@@ -15,7 +15,7 @@ docker run ...
 
 ### Install the CLI tool
 
-First, create a new venv for this.
+First, create a new venv for this and install the required dependencies:
 
 ```bash
 python -m venv venv
@@ -23,16 +23,16 @@ source venv/bin/activate
 pip install --upgrade pip setuptools wheel
 pip install -r requirements.txt
 ```
-
+You can now intall the CLI tool:
 ```bash
 pip install -e .
 ```
 
 ## Usage
 
-You should now have access to the command line tool 'lm'.
+You should now have access to the command line tool `lm`.
 
-You can test it by doing:
+Verify by doing:
 ```bash
 lm --help
 ```
