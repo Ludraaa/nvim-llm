@@ -25,7 +25,17 @@ def ollama_list():
     """Return list of available models."""
     try:
         r = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5)
-        return r.json()
+
+        ret = {}
+        for model in r.json().get("models", []):
+            model_info = {}
+
+            model_info["DiskSize"] = f"{(model['size'] / 1e9):.2f}GB"
+            model_info["ParameterCount"] = model["details"]["parameter_size"]
+
+            ret[model["name"]] = model_info
+        
+        return ret
     except Exception as e:
         return {"error": str(e)}
 
