@@ -9,8 +9,13 @@ Description goes here.
 
 
 ```bash
-docker build ...
-docker run ...
+docker build -t localllm:latest .
+
+# usually:
+docker run -d --gpus all -p 8000:8000 --name localllm -v ~/.ollama/models/:/models localllm:latest
+
+# general form:
+docker run -d --gpus all -p host_port:8000 --name localllm -v /path/to/ollama/models:/models localllm:latest
 ```
 
 ### Install the CLI tool
