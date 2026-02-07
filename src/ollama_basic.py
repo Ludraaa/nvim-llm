@@ -1,0 +1,68 @@
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+import requests
+import subprocess
+from ollama import chat
+
+import json
+
+OLLAMA_URL = "http://localhost:11434"
+
+router = APIRouter()
+
+@router.get("/health")
+def ollama_health():
+    """Check if Ollama server is reachable."""
+    try:
+        r = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5)
+        return {"ollama_reachable": r.status_code == 200}
+    except Exception as e:
+        return {"ollama_reachable": False, "error": str(e)}
+
+@router.get("/list")
+def ollama_list():
+    """Return list of available models."""
+    try:
+        r = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5)
+        return r.json()
+    except Exception as e:
+        return {"error": str(e)}
+
+class TestResults(BaseModel):
+    time:str
+
+@router.post("/test")
+def ollama_test():
+    """Run a quick generation test."""
+
+    response = chat(
+        model="mistral",
+        messages=[{"role":"user", "content":"This is a simple availability test. Return the current time as a string. Do not output anything else."}],
+        format=TestResults.model_json_schema(),
+    )
+
+    result = TestResults.model_validate_json(response.message.content)
+    return result
+
+
+@router.get("/pull/{model_name}")
+def ollama_pull(model_name:str):
+    """Pull a model from the web using ollama"""
+
+    def stream():
+        # Pull the model using ollama cli
+        process = subprocess.Popen(
+            ["ollama", "pull", model_name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+
+        for line in process.stdout:
+            yield f"data: {line.rstrip()}\n\n"
+        process.wait()
+        yield f"data: Process finished with exit code {process.returncode}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream")

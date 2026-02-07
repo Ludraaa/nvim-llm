@@ -7,5 +7,9 @@ nohup ollama serve > /workspace/ollama.log 2>&1 &
 sleep 2
 
 echo "Ollama server started."
-exec "$@"
+
+source /workspace/venv/bin/activate
+echo "Venv activated."
+
+exec uvicorn src.main:app --host 0.0.0.0 --port 8000
 
