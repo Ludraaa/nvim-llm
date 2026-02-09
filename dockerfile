@@ -34,6 +34,6 @@ CMD ["/bin/bash"]
 # usually:
 # docker run -d --gpus all -p 8000:8000 --name localllm -v ~/.ollama/models/:/models localllm:latest
 
-# docker run -d --gpus all -p 8000:8000 --name localllm -v /mnt/windows-d/Coding/HomeServer/Data/Models/ollama/:/models localllm:latest
+# docker run -d --gpus all -p 8000:8000 --name localllm -v /mnt/windows-d/Coding/HomeServer/Data/Models/ollama/:/models -v /mnt/windows-d/Coding/HomeServer/Data/Sessions/:/sessions localllm:latest
 
 

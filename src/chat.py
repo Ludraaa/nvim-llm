@@ -5,7 +5,7 @@ from ollama import chat
 import os, json
 
 router = APIRouter()
-sessions_dir = "./sessions"
+sessions_dir = "/sessions"
 os.makedirs(sessions_dir, exist_ok=True)
 
 @router.get("/sessions")

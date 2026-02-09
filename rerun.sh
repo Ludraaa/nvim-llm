@@ -19,6 +19,7 @@ docker run -d \
   -p 8000:8000 \
   --name $CONTAINER \
   -v /mnt/windows-d/Coding/HomeServer/Data/Models/ollama/:/models \
+  -v /mnt/windows-d/Coding/HomeServer/Data/Sessions/:/sessions \
   $IMAGE
 
 echo "Done."

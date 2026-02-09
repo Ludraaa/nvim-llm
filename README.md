@@ -12,10 +12,11 @@ Description goes here.
 docker build -t localllm:latest .
 
 # usually:
-docker run -d --gpus all -p 8000:8000 --name localllm -v ~/.ollama/models/:/models localllm:latest
+mkdir sessions
+docker run -d --gpus all -p 8000:8000 --name localllm -v ~/.ollama/models/:/models localllm:latest -v sessions:/sessions
 
 # general form:
-docker run -d --gpus all -p host_port:8000 --name localllm -v /path/to/ollama/models:/models localllm:latest
+docker run -d --gpus all -p host_port:8000 --name localllm -v /path/to/ollama/models:/models localllm:latest -v /path/to/sessions/folder:/sessions
 ```
 
 ### Install the CLI tool
