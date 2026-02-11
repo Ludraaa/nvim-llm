@@ -21,6 +21,89 @@ function M.setup(opts)
   end, { desc = 'Open LLM Sidebar' })
 end
 
+function M.get_project_root()
+  -- try git root first
+  local git_root = vim.fn.systemlist('git rev-parse --show-toplevel')[1]
+  if git_root and git_root ~= '' then
+    return git_root
+  end
+  -- fallback: current buffer directory
+  return vim.fn.expand('%:p:h')
+end
+
+function M.resolve_file_path(input_name)
+  -- if user already gave a path, respect it
+  if input_name:match('/') then
+    local abs = vim.fn.fnamemodify(input_name, ':p')
+    if vim.fn.filereadable(abs) == 1 then
+      return abs, ''
+    else
+      return nil
+    end
+  end
+
+  -- otherwise search from project root
+  local root = M.get_project_root()
+  local matches = vim.fn.globpath(root, '**/' .. input_name, false, true)
+
+  if #matches == 0 then
+    return nil, 'ERROR: No matching files found..'
+  end
+
+  if #matches > 1 then
+    return nil,
+      'ERROR: Multiple matches for ['
+        .. input_name
+        .. ']:\n'
+        .. table.concat(matches, '\n')
+        .. '\nPlease provide an explicit path.'
+  end
+
+  return matches[1]
+end
+
+function M.read_file(input_name)
+  local resolved, err = M.resolve_file_path(input_name)
+  if not resolved then
+    return nil, err
+  end
+
+  local ok, lines = pcall(vim.fn.readfile, resolved)
+  if not ok then
+    return nil, '[ERROR: cannot read file ' .. resolved .. ']'
+  end
+
+  return table.concat(lines, '\n'), nil
+end
+
+-- extract [filename] references from user text
+function M.extract_file_refs(text)
+  local refs = {}
+  for fname in text:gmatch('%[(.-)%]') do
+    table.insert(refs, fname)
+  end
+  return refs
+end
+
+-- build prompt from user input including any [filename] references
+function M.build_prompt(user_text)
+  local file_refs = M.extract_file_refs(user_text)
+  if #file_refs == 0 then
+    return user_text -- no file refs, just return text
+  end
+
+  local prompt_parts = { user_text }
+  for _, fname in ipairs(file_refs) do
+    local f, err = M.read_file(fname)
+    if not f then
+      vim.notify(err, vim.log.levels.ERROR, { timeout = 10000 })
+      return nil
+    end
+    table.insert(prompt_parts, string.format('\n---\n[%s]:\n%s', fname, f))
+  end
+  return table.concat(prompt_parts, '\n')
+end
+
 -- unified append to output buffer (handles history dump and streaming)
 function M.append_to_out_buf(role, content_lines)
   local lines_to_append = { role .. ' >' }
@@ -72,14 +155,22 @@ function M.get_session()
 
   if res['model'] ~= M.current_model then
     M.current_model = res['model']
-    vim.notify('Using last used model: ' .. M.current_model)
+    -- guard unassigned model
+    if not M.current_model then
+      M.current_model = 'mistral'
+    end
+    vim.notify('Using last used model: ' .. (M.current_model or 'mistral'))
   end
-  vim.notify('Loaded Session: ' .. M.current_session_name)
+  vim.notify('Loaded Session: ' .. (M.current_session_name or 'New Session'))
 end
 
 -- dumps the locally saved history (preferably gotten from M.get_session()) into the out buffer
 function M.dump_history()
   M.set_header()
+  -- guard
+  if not M.history then
+    M.history = {}
+  end
   -- dump history into out_buf using unified function
   for _, msg in ipairs(M.history) do
     local content_lines = {}
@@ -97,6 +188,10 @@ function M.open_sidebar()
   -- toggle sidebar
   if M.out_win and vim.api.nvim_win_is_valid(M.out_win) then
     if M.in_win and vim.api.nvim_win_is_valid(M.in_win) then
+      if not M.ready then
+        vim.notify('Cannot close sidebar while model is responding.')
+        return
+      end
       vim.api.nvim_win_close(M.in_win, true)
       M.in_win = nil
     end
@@ -120,7 +215,7 @@ function M.open_sidebar()
     vim.bo[M.in_buf].bufhidden = 'wipe'
     vim.api.nvim_buf_set_lines(M.in_buf, 0, -1, false, { '> ' })
 
-    --set enter keymap
+    -- set enter keymap
     vim.keymap.set('i', '<CR>', function()
       require('nvim-llm').send_input()
     end, { buffer = M.in_buf })
@@ -230,11 +325,9 @@ function M.open_sidebar()
   end
 end
 
--- send input from prompt
 function M.send_input()
   if not M.ready then
     vim.notify('Model still responding..')
-
     local row, col = unpack(vim.api.nvim_win_get_cursor(M.in_win))
     vim.api.nvim_win_set_cursor(M.in_win, { row, col + 1 })
     vim.cmd('startinsert')
@@ -251,27 +344,35 @@ function M.send_input()
     return
   end
 
-  -- handle special commands first
-  if user_text:match('^/model') then
+  -- special commands
+  if user_text:match('^!model') or user_text:match('^!m') then
     M.open_model_selector()
     return
-  elseif user_text:match('^/session') then
+  elseif user_text:match('^!session') or user_text:match('^!s') then
     M.open_session_selector()
     return
-  elseif user_text:match('^/delete') then
+  elseif user_text:match('^!delete') or user_text:match('^d') then
     M.open_deletion_selector()
     return
   end
 
-  -- now mark model as busy
+  -- assemble prompt using file references
+  local prompt = M.build_prompt(user_text)
+
+  -- do not send on error
+  if not prompt then
+    return
+  end
+
+  -- mark model as busy
   M.ready = false
 
-  -- append to local history
+  -- append user input to history
   table.insert(M.history, { role = 'user', content = user_text })
   M.append_to_out_buf('User', user_lines)
   M.reset_input()
 
-  -- streaming assistant
+  -- stream assistant response
   local stdout = vim.loop.new_pipe(false)
   local stderr = vim.loop.new_pipe(false)
   local assistant_content = ''
@@ -292,7 +393,7 @@ function M.send_input()
       '-d',
       vim.fn.json_encode({
         session_id = M.current_session,
-        message = user_text,
+        message = prompt, -- use full prompt with files
         model = M.current_model,
       }),
     },
@@ -487,13 +588,18 @@ function M.open_deletion_selector()
           return
         end
 
+        -- mark current session if deleted
+        if filename == M.current_session then
+          M.current_session = nil
+        end
+
         -- call deletion endpoint
         local delete_cmd = string.format(
           [[
-  curl -s -X DELETE http://localhost:8000/chat/session \
-       -H "Content-Type: application/json" \
-       -d '{"session_id": "%s"}'
-  ]],
+curl -s -X DELETE http://localhost:8000/chat/session \
+     -H "Content-Type: application/json" \
+     -d '{"session_id": "%s"}'
+]],
           filename
         )
         local ok, _ = pcall(vim.fn.system, delete_cmd)
@@ -508,11 +614,16 @@ function M.open_deletion_selector()
           end
           display_to_file[choice] = nil
 
-          -- show popup again for next deletion
+          -- show popup again or start fresh if none left
           if #display_names > 0 then
             show_popup()
           else
             vim.notify('No more sessions to delete')
+            M.current_session = 'session_' .. os.time() .. '.json'
+            M.history = {}
+            M.dump_history()
+            M.reset_input()
+            M.ready = true
           end
         else
           vim.notify('Failed to delete session: ' .. choice)
