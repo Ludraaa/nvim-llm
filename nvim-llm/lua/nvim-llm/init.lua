@@ -2,7 +2,10 @@ local M = {}
 
 -- default model
 M.current_model = 'mistral'
+
+-- session data
 M.current_session = nil
+M.current_session_name = nil
 M.history = {}
 
 -- whether the model is currently responding
@@ -16,6 +19,77 @@ function M.setup(opts)
   vim.keymap.set('n', keymap, function()
     M.open_sidebar()
   end, { desc = 'Open LLM Sidebar' })
+end
+
+-- unified append to output buffer (handles history dump and streaming)
+function M.append_to_out_buf(role, content_lines)
+  local lines_to_append = { role .. ' >' }
+  for _, line in ipairs(content_lines) do
+    table.insert(lines_to_append, '  ' .. line)
+  end
+  table.insert(lines_to_append, '')
+  vim.api.nvim_buf_set_lines(M.out_buf, -1, -1, false, lines_to_append)
+  if M.out_win and vim.api.nvim_win_is_valid(M.out_win) then
+    vim.api.nvim_win_set_cursor(M.out_win, { vim.api.nvim_buf_line_count(M.out_buf), 0 })
+  end
+end
+
+function M.set_header()
+  vim.api.nvim_buf_set_lines(M.out_buf, 0, -1, false, {
+    'LLM Sidebar',
+    '==============',
+    '',
+  })
+end
+
+-- gets the current session from the backend
+function M.get_session()
+  -- load history of active session
+  local cmd = {
+    'curl',
+    '-s',
+    '-X',
+    'GET',
+    '-H',
+    'Content-Type: application/json',
+    '-d',
+    vim.fn.json_encode({ session_id = M.current_session }),
+    'http://localhost:8000/chat/session',
+  }
+
+  local ok, res = pcall(function()
+    local output = vim.fn.system(cmd)
+    return vim.fn.json_decode(output)
+  end)
+
+  if not ok or type(res) ~= 'table' then
+    vim.notify('Failed to fetch history')
+    return
+  end
+
+  M.history = res['messages']
+  M.current_session_name = res['name']
+
+  if res['model'] ~= M.current_model then
+    M.current_model = res['model']
+    vim.notify('Using last used model: ' .. M.current_model)
+  end
+  vim.notify('Loaded Session: ' .. M.current_session_name)
+end
+
+-- dumps the locally saved history (preferably gotten from M.get_session()) into the out buffer
+function M.dump_history()
+  M.set_header()
+  -- dump history into out_buf using unified function
+  for _, msg in ipairs(M.history) do
+    local content_lines = {}
+    if type(msg.content) == 'string' then
+      content_lines = vim.split(msg.content, '\n', { plain = true })
+    elseif type(msg.content) == 'table' then
+      content_lines = msg.content
+    end
+    M.append_to_out_buf(msg.role, content_lines)
+  end
 end
 
 -- open the main sidebar
@@ -37,11 +111,6 @@ function M.open_sidebar()
     vim.bo[M.out_buf].filetype = 'markdown'
     vim.bo[M.out_buf].buftype = 'nofile'
     vim.bo[M.out_buf].bufhidden = 'wipe'
-    vim.api.nvim_buf_set_lines(M.out_buf, 0, -1, false, {
-      'LLM Sidebar',
-      '==============',
-      '',
-    })
   end
 
   -- create input buffer
@@ -50,6 +119,11 @@ function M.open_sidebar()
     vim.bo[M.in_buf].buftype = 'nofile'
     vim.bo[M.in_buf].bufhidden = 'wipe'
     vim.api.nvim_buf_set_lines(M.in_buf, 0, -1, false, { '> ' })
+
+    --set enter keymap
+    vim.keymap.set('i', '<CR>', function()
+      require('nvim-llm').send_input()
+    end, { buffer = M.in_buf })
   end
 
   -- open output window
@@ -139,72 +213,62 @@ function M.open_sidebar()
         end)
       end,
     })
-
-    vim.api.nvim_buf_set_keymap(
-      M.in_buf,
-      'i',
-      '<CR>',
-      [[<C-\><C-N>:lua require'nvim-llm'.send_input()<CR>]],
-      { noremap = true, silent = true }
-    )
   end
 
   M.reset_input()
 
   -- start default session if not set
   if not M.current_session then
-    M.current_session = 'session_' .. os.time()
+    M.current_session = 'session_' .. os.time() .. '.json'
     M.history = {}
+    -- just for header
+    M.dump_history()
+  else
+    --get active session and dump into out_buf
+    M.get_session()
+    M.dump_history()
   end
 end
 
 -- send input from prompt
 function M.send_input()
-  -- return if the model is still responding
   if not M.ready then
+    vim.notify('Model still responding..')
+
     local row, col = unpack(vim.api.nvim_win_get_cursor(M.in_win))
-    -- move cursor to the right by one
     vim.api.nvim_win_set_cursor(M.in_win, { row, col + 1 })
-    -- because this goes to the left by one
     vim.cmd('startinsert')
     return
   end
-
-  M.ready = false
 
   local user_lines = vim.api.nvim_buf_get_lines(M.in_buf, 0, -1, false)
   if #user_lines == 0 then
     return
   end
-
   user_lines[1] = user_lines[1]:gsub('^>%s*', '')
   local user_text = table.concat(user_lines, '\n')
   if user_text:match('^%s*$') then
     return
   end
 
-  -- handle slash commands
+  -- handle special commands first
   if user_text:match('^/model') then
     M.open_model_selector()
-    vim.api.nvim_buf_set_lines(M.in_buf, 0, -1, false, { '> ' })
     return
   elseif user_text:match('^/session') then
     M.open_session_selector()
-    vim.api.nvim_buf_set_lines(M.in_buf, 0, -1, false, { '> ' })
+    return
+  elseif user_text:match('^/delete') then
+    M.open_deletion_selector()
     return
   end
 
-  -- normal message
+  -- now mark model as busy
+  M.ready = false
+
+  -- append to local history
   table.insert(M.history, { role = 'user', content = user_text })
-
-  -- append to output buffer
-  local to_append = { 'User >' }
-  for _, line in ipairs(user_lines) do
-    table.insert(to_append, '  ' .. line)
-  end
-  table.insert(to_append, '')
-  vim.api.nvim_buf_set_lines(M.out_buf, -1, -1, false, to_append)
-
+  M.append_to_out_buf('User', user_lines)
   M.reset_input()
 
   -- streaming assistant
@@ -226,7 +290,11 @@ function M.send_input()
       '-H',
       'Content-Type: application/json',
       '-d',
-      vim.fn.json_encode({ messages = M.history, model = M.current_model }),
+      vim.fn.json_encode({
+        session_id = M.current_session,
+        message = user_text,
+        model = M.current_model,
+      }),
     },
     stdio = { nil, stdout, stderr },
   }, function()
@@ -237,11 +305,6 @@ function M.send_input()
       table.insert(M.history, { role = 'assistant', content = assistant_content })
     end
     vim.schedule(function()
-      if M.out_win and vim.api.nvim_win_is_valid(M.out_win) then
-        vim.api.nvim_win_set_cursor(M.out_win, { vim.api.nvim_buf_line_count(M.out_buf), 0 })
-      end
-
-      --set model to ready
       M.ready = true
     end)
   end)
@@ -254,15 +317,11 @@ function M.send_input()
 
     vim.schedule(function()
       if is_first_chunk then
-        vim.api.nvim_buf_set_lines(M.out_buf, -1, -1, false, {
-          model_name .. ' >',
-          '',
-        })
+        vim.api.nvim_buf_set_lines(M.out_buf, -1, -1, false, { model_name .. ' >', '' })
         assistant_line_index = vim.api.nvim_buf_line_count(M.out_buf)
         is_first_chunk = false
       end
 
-      -- split chunk into lines
       local parts = vim.split(data, '\n', { plain = true })
       local current_line = vim.api.nvim_buf_get_lines(
         M.out_buf,
@@ -270,8 +329,6 @@ function M.send_input()
         assistant_line_index,
         false
       )[1] or ' '
-
-      -- append first line
       vim.api.nvim_buf_set_lines(
         M.out_buf,
         assistant_line_index - 1,
@@ -280,7 +337,6 @@ function M.send_input()
         { current_line .. parts[1] }
       )
 
-      -- append remaining lines
       if #parts > 1 then
         local new_lines = {}
         for i = 2, #parts do
@@ -297,7 +353,6 @@ function M.send_input()
       end
 
       assistant_content = assistant_content .. data
-
       if M.out_win and vim.api.nvim_win_is_valid(M.out_win) then
         vim.api.nvim_win_set_cursor(M.out_win, { vim.api.nvim_buf_line_count(M.out_buf), 0 })
       end
@@ -315,7 +370,6 @@ function M.send_input()
 end
 
 function M.reset_input()
-  -- reset input
   vim.api.nvim_buf_set_lines(M.in_buf, 0, -1, false, { '> ' })
   vim.cmd('startinsert')
   vim.api.nvim_win_set_cursor(M.in_win, { 1, 3 })
@@ -324,66 +378,150 @@ end
 
 -- model selector popup
 function M.open_model_selector()
-  -- fetch JSON from backend
   local ok, res =
     pcall(vim.fn.json_decode, vim.fn.system('curl -s http://localhost:8000/ollama/list'))
   if not ok or type(res) ~= 'table' then
-    print('Failed to fetch models')
     return
   end
 
-  -- extract keys (model names)
   local models = {}
   for model_name, _ in pairs(res) do
     table.insert(models, model_name)
   end
-
-  -- optional: sort alphabetically
   table.sort(models)
 
-  -- show in a popup
   vim.ui.select(models, { prompt = 'Select Model:' }, function(choice)
-    if choice then
-      M.current_model = choice
-      vim.api.nvim_buf_set_lines(M.out_buf, -1, -1, false, { 'Selected Model: ' .. choice, '' })
+    if not choice then
+      M.ready = true
+      M.reset_input()
+      return
     end
+    M.current_model = choice
+    vim.notify('Selected Model: ' .. choice)
+
+    M.reset_input()
+    M.ready = true
   end)
 end
 
 -- session selector popup
 function M.open_session_selector()
-  local ok, sessions =
+  local ok, sessions_data =
     pcall(vim.fn.json_decode, vim.fn.system('curl -s http://localhost:8000/chat/sessions'))
-  if not ok or not sessions then
+  if not ok or not sessions_data then
     return
   end
 
-  local options = { '<new>' }
-  vim.list_extend(options, sessions)
+  -- map display name -> filename
+  local display_to_file = {}
+  local display_names = {}
 
-  vim.ui.select(options, { prompt = 'Select Session:', kind = 'session' }, function(choice)
-    if choice then
-      if choice == '<new>' then
-        M.current_session = 'session_' .. os.time()
-        M.history = {}
-      else
-        M.current_session = choice
-        local hist = vim.fn.json_decode(
-          vim.fn.system("curl -s 'http://localhost:8000/chat/load?path=" .. choice .. "'")
+  for _, session in ipairs(sessions_data) do
+    local display_name = session['name']
+    local filename = session['filename']
+    display_to_file[display_name] = filename
+    table.insert(display_names, display_name)
+  end
+
+  -- options for the user
+  local options = { 'New Session' }
+  vim.list_extend(options, display_names)
+
+  vim.ui.select(options, { prompt = 'Select Session:' }, function(choice)
+    if not choice then
+      M.ready = true
+      M.reset_input()
+      return
+    end
+    if choice == 'New Session' then
+      M.current_session = 'session_' .. os.time() .. '.json'
+      M.history = {}
+    else
+      -- map back to filename
+      local filename = display_to_file[choice]
+      M.current_session = filename
+      M.get_session()
+    end
+
+    M.dump_history()
+    M.reset_input()
+    M.ready = true
+  end)
+end
+
+-- deletion selector popup
+function M.open_deletion_selector()
+  local ok, sessions_data =
+    pcall(vim.fn.json_decode, vim.fn.system('curl -s http://localhost:8000/chat/sessions'))
+  if not ok or not sessions_data then
+    vim.notify('Failed to fetch sessions for deletion')
+    return
+  end
+
+  -- map display name -> filename
+  local display_to_file = {}
+  local display_names = {}
+
+  for _, session in ipairs(sessions_data) do
+    local display_name = session['name']
+    local filename = session['filename']
+    display_to_file[display_name] = filename
+    table.insert(display_names, display_name)
+  end
+
+  local function show_popup()
+    vim.ui.select(
+      display_names,
+      { prompt = 'Select sessions to delete (Esc to quit):' },
+      -- user pressed escape
+      function(choice)
+        if not choice then
+          M.reset_input()
+          M.ready = true
+          return
+        end
+
+        local filename = display_to_file[choice]
+        if not filename then
+          vim.notify('Invalid selection')
+          return
+        end
+
+        -- call deletion endpoint
+        local delete_cmd = string.format(
+          [[
+  curl -s -X DELETE http://localhost:8000/chat/session \
+       -H "Content-Type: application/json" \
+       -d '{"session_id": "%s"}'
+  ]],
+          filename
         )
-        if hist then
-          M.history = hist
+        local ok, _ = pcall(vim.fn.system, delete_cmd)
+        if ok then
+          vim.notify('Deleted session: ' .. choice)
+          -- remove deleted session from lists
+          for i, name in ipairs(display_names) do
+            if name == choice then
+              table.remove(display_names, i)
+              break
+            end
+          end
+          display_to_file[choice] = nil
+
+          -- show popup again for next deletion
+          if #display_names > 0 then
+            show_popup()
+          else
+            vim.notify('No more sessions to delete')
+          end
+        else
+          vim.notify('Failed to delete session: ' .. choice)
         end
       end
-      vim.api.nvim_buf_set_lines(
-        M.out_buf,
-        -1,
-        -1,
-        false,
-        { 'Loaded Session: ' .. M.current_session, '' }
-      )
-    end
-  end)
+    )
+  end
+
+  show_popup()
 end
 
 return M
