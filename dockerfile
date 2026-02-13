@@ -26,14 +26,3 @@ RUN chmod -R 777 /workspace
 
 ENTRYPOINT ["/workspace/entrypoint.sh"]
 CMD ["/bin/bash"]
-
-# docker build -t localllm:latest .
-
-# docker run -d --gpus all -p host_port:8000 --name localllm -v /path/to/ollama/models:/models localllm:latest
-
-# usually:
-# docker run -d --gpus all -p 8000:8000 --name localllm -v ~/.ollama/models/:/models localllm:latest
-
-# docker run -d --gpus all -p 8000:8000 --name localllm -v /mnt/windows-d/Coding/HomeServer/Data/Models/ollama/:/models -v /mnt/windows-d/Coding/HomeServer/Data/Sessions/:/sessions localllm:latest
-
-

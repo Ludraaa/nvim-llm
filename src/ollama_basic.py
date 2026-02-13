@@ -76,3 +76,32 @@ def ollama_pull(model_name:str):
         yield f"data: Process finished with exit code {process.returncode}\n\n"
 
     return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+@router.delete("/delete/{model_name}")
+def ollama_delete(model_name: str):
+    """Delete a local Ollama model"""
+
+    def stream():
+        process = subprocess.Popen(
+            ["ollama", "rm", model_name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+
+        if process.stdout is None:
+            yield "data: Failed to capture process output\n\n"
+            return
+
+        for line in iter(process.stdout.readline, ''):
+            yield f"data: {line.rstrip()}\n\n"
+
+        process.stdout.close()
+        process.wait()
+
+        yield f"data: Process finished with exit code {process.returncode}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
