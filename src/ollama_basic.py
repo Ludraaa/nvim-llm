@@ -78,7 +78,7 @@ def ollama_pull(model_name:str):
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 
-@router.delete("/delete/{model_name}")
+@router.delete("/model/{model_name}")
 def ollama_delete(model_name: str):
     """Delete a local Ollama model"""
 

@@ -934,7 +934,7 @@ function Sidebar.remove_model_selector()
     -- call deletion endpoint
     local delete_cmd = string.format(
       [[
-curl -s -X DELETE http://localhost:8000/ollama/delete/%s
+curl -s -X DELETE http://localhost:8000/ollama/model/%s
 ]],
       vim.fn.shellescape(choice)
     )

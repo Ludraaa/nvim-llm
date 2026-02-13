@@ -1,0 +1,349 @@
+% This is samplepaper.tex, a sample chapter demonstrating the
+% LLNCS macro package for Springer Computer Science proceedings;
+% Version 2.21 of 2022/01/12
+%
+\documentclass[runningheads]{llncs}
+%
+\usepackage[T1]{fontenc}
+% T1 fonts will be used to generate the final print and online PDFs,
+% so please use T1 fonts in your manuscript whenever possible.
+% Other font encondings may result in incorrect characters.
+%
+\usepackage{graphicx}
+% Used for displaying a sample figure. If possible, figure files should
+% be included in EPS format.
+%
+% If you use the hyperref package, please uncomment the following two lines
+% to display URLs in blue roman font according to Springer's eBook style:
+%\usepackage{color}
+%\renewcommand\UrlFont{\color{blue}\rmfamily}
+%\urlstyle{rm}
+%
+\begin{document}
+%
+\title{Design and Implementation of a Local LLM Chat System}
+%
+\titlerunning{\\}
+% If the paper title is too long for the running head, you can set
+% an abbreviated paper title here
+%
+\author{Luis Drayer}
+%
+\authorrunning{\\}
+% First names are abbreviated in the running head.
+% If there are more than two authors, 'et al.' is used.
+%
+\institute{University Freiburg, Freiburg, Germany}
+%
+\maketitle              % typeset the header of the contribution
+%
+\begin{abstract}
+This project presents the design and implementation of a containerized
+local large language model (LLM) chat system. The goal of the system is to
+enable interactive LLM usage without reliance on external cloud
+services, while maintaining modularity and
+extensibility. The architecture separates concerns into three main
+components: an Ollama-based model runtime, a FastAPI backend exposing
+REST endpoints for model interaction and session management, and an AstroVim plugin
+frontend providing user interaction.
+
+The system supports persistent conversation history, model selection,
+and streamed responses for real-time interaction. Conversation sessions
+are stored as JSON files, enabling continued dialogue across multiple runs. The backend is deployed in a
+Docker container to ensure platform independence and compatibility with
+Ubuntu 22.04 environments.
+
+The implementation demonstrates how local LLM deployment can be
+structured in a lightweight service-oriented architecture while
+remaining extensible toward future enhancements such as benchmarking
+capabilities or web-based user interfaces. The resulting artifact
+provides a functional foundation for structured local experimentation
+with large language models.
+\end{abstract}
+%
+%
+%
+
+\section{Introduction}
+
+Large Language Models (LLMs) have rapidly evolved from research prototypes into widely used tools for text generation, reasoning, and knowledge retrieval. Most publicly accessible systems, however, rely on centralized, cloud-based infrastructures. While such hosted solutions offer convenience and scalability, they introduce significant concerns regarding data privacy, long-term accessibility, operational cost, and vendor dependency.
+
+
+For individuals, researchers, and small organizations, full control over data and infrastructure is increasingly important. Locally deployable LLM systems provide data independence: prompts, responses, and interaction histories remain within the user's own hardware environment. This eliminates reliance on external providers and reduces exposure of sensitive information to third-party services. At the same time, modern hardware and optimized inference runtimes have made it feasible to operate medium-sized language models on consumer-grade home servers.
+
+The goal of this work is not to introduce a new language model architecture, but to demonstrate a robust, locally controlled infrastructure for conversational AI.
+
+
+\section{System Architecture}
+
+The system is designed with a modular architecture in mind, separating the concerns of model inference, API handling, and user interaction. It is composed of two main components: a Dockerized backend and a NVIM/AstroVim plugin frontend.\\
+
+\begin{figure}
+\includegraphics[width=\textwidth]{ArchitectureDiagram.jpg}
+\caption{Visualization of the general system architecture of this project. The architecture is split into the docker container and the frontend.} \label{fig1}
+\end{figure}
+
+\subsection{Docker Container}
+
+The entire backend runs inside a Docker container to ensure reproducibility, ease of deployment, and environment isolation. It handles two primary processes:
+
+\begin{itemize}
+    \item \textbf{LLM Runtime (Ollama)} \begin{itemize}
+        \item Model Response Generation
+        \item Loading model to device (implicit by ollama)
+        \item Pulling models from the web for local use
+    \end{itemize}
+    \item \textbf{REST API Backend} \begin{itemize}
+        \item Sends generation or model pull request to Ollama
+        \item Saves and loads chat sessions
+    \end{itemize} 
+\end{itemize}
+
+By containerizing these components, the system can be deployed consistently on a home server or any compatible Linux environment, providing data independence and eliminating external dependencies.
+
+\subsection{Frontend: AstroVim Plugin}
+
+The frontend is a plugin for AstroVim that communicates with the REST backend over HTTP. It allows the user to:
+
+\begin{itemize}
+    \item Open a sidebar in AstroVim to communicate with any local LLM hosted by the backend.
+    \item Select or create conversation sessions.
+    \item Pull more models from the web for local use.
+    \item Send messages and receive streaming responses in real-time.
+    \item Persist session histories for future use.
+\end{itemize}
+
+This separation between frontend and backend ensures that the user interface can be extended or replaced in the future without modifying the core inference logic. For example, alternative interfaces such as web-based frontends could be implemented using the same REST API.
+
+\section{Backend Implementation}
+
+The backend of the system is fully containerized using Docker to ensure compatibility, reproducibility, and reliability. All components run on Ubuntu 22.04 LTS, providing a consistent environment for deployment and testing. The backend consists of the Ollama-based model runtime and the REST API, which together handle all model interactions and session management.
+
+\subsection{Ollama Model Runtime}
+
+Ollama is installed automatically during the Docker build process. Since the container's filesystem is ephemeral, models installed inside the container would be lost upon restart. To address this, a persistent host volume is mounted into the container at \texttt{/models}. This design offers two main advantages:
+
+\begin{itemize}
+    \item Previously downloaded Ollama models on the host machine are immediately accessible to the containerized Ollama runtime.
+    \item All models downloaded or pulled while the container is running remain persistent, eliminating the need to re-download them after container restarts.
+\end{itemize}
+
+Upon container startup, the Ollama server is launched and listens for incoming requests from the REST API. This separation ensures that model inference is handled efficiently while maintaining a lightweight API layer for interaction. The backend can therefore manage multiple models, provide real-time responses, and support streaming of partial model outputs to connected clients.
+
+\subsection{REST API Backend}
+
+After running Ollama, the container automatically starts the backend using uvicorn. it has two main functions:
+
+\begin{itemize}
+    \item Represents a middle man between ollama and a client outside of the container to extract common logic. As such, not every client (Plugin, Webbased, CLI) has to reimplement common functionality.
+    \item Session Management - loads and saves sessions to disk. The directory for this is also mounted into the container to ensure persistance.
+\end{itemize}
+
+\subsubsection{Endpoints}
+The API exposes the following endpoints:
+
+\begin{itemize}
+    \item GET /health - Simple alive check
+    
+    \item GET /ollama/health - Alive check for ollama
+    \item GET /ollama/list - Lists local models available to ollama
+    \item POST /ollama/test - Basic generation functionality test
+    \item GET /ollama/pull/\{model-name\} - Pulls the model from the web to the local mount
+    \item DELETE /ollama/model/\{model-name\} - Removes a locally saved model from disk
+
+    
+    \item GET /chat/sessions - Lists locally saved sessions
+    \item GET /chat/session/\{session-id\} - Loads session data for the requested session (history, name, last used model)
+    \item DELETE /chat/session/\{session-id\} - Deletes requested session
+
+    
+    \item POST /chat/chat - Endpoint for plain text model response
+    \item POST /chat/code - Endpoint for code edit model response
+\end{itemize}
+
+\subsubsection{Session Storage}
+
+Session data is stored as JSON files on the host machine in a dedicated directory mounted into the container. Each session contains metadata and conversation history:
+
+\begin{itemize}
+    \item \textbf{filename}: Unique identifier for the session.
+    \item \textbf{name}: User-friendly session name.
+    \item \textbf{last\_model}: The model last used in this session.
+    \item \textbf{history}: An array of messages, each with:
+        \begin{itemize}
+            \item \textbf{role}: Either \texttt{user}, \texttt{system} or \texttt{assistant}.
+            \item \textbf{content}: The message text.
+        \end{itemize}
+\end{itemize}
+
+Each new user or model response is appended to the session history, allowing conversations to persist across container restarts and enabling session switching within the frontend plugin.
+
+\subsubsection{Endpoint: \texttt{/chat/chat}}
+
+This endpoint provides plain-text responses from the LLM, which are then streamed back.
+
+\begin{itemize}
+    \item \textbf{Input:} JSON object containing \texttt{session\_id}, \texttt{prompt}, \texttt{model} and \texttt{files} for potential file references.
+    \item \textbf{Processing:}
+        \begin{enumerate}
+            \item Load the corresponding session JSON.
+            \item Append the user prompt to the session history.
+            \item Forward the conversation to the Ollama model for generation.
+            \item Append LLM output to session history.
+            \item Stream the model output back to the frontend.
+        \end{enumerate}
+\end{itemize}
+
+\subsubsection{Endpoint: \texttt{/chat/code}}
+
+This endpoint provides code edit suggestions from the LLM. The model is instructed to respond using the following schema:
+
+\begin{verbatim}
+class Edit(BaseModel):
+    file_name: str
+    to_replace: str
+    content: str
+
+class CodeResponse(BaseModel):
+    message: str
+    edits: list[Edit]
+\end{verbatim}
+
+Some example edits the model might suggest are:
+
+\begin{enumerate}
+    \item \textbf{Deleting a function:}
+\begin{verbatim}
+{
+  "file_name": "[test.py]",
+  "to_replace": "def function():\n  #This function is now obsolete\n  return False\n",
+  "content": ""
+}
+\end{verbatim}
+
+    \item \textbf{Inserting a line after a placeholder:}
+\begin{verbatim}
+{
+  "file_name": "[test.py]",
+  "to_replace": "PLACEHOLDER_LINE",
+  "content": "PLACEHOLDER_LINE\nprint('New line inserted')"
+}
+\end{verbatim}
+
+    \item \textbf{Replacing a variable name:}
+\begin{verbatim}
+{
+  "file_name": "[test.py]",
+  "to_replace": "old_variable",
+  "content": "new_variable"
+}
+\end{verbatim}
+\end{enumerate}
+
+Otherwise, this endpoint uses the same underlying structure as \texttt{/chat/chat}. Unlike \texttt{/chat/chat}, the response is returned in one JSON object after the model finishes processing, rather than streamed in chunks. Streaming is unnecessary for structured JSON output.
+
+\section{Plugin Implementation}
+
+The plugin itself can be logically separated into a few big parts that:
+
+\begin{itemize}
+    \item Init - contains the setup and ties everything together
+    \item Core.Session - handles local session state
+    \item Core.Files - handles retrieving local file data
+    \item Ui.Sidebar - handles display of the actual sidebar and selection popups
+    \item Ui.Review - handles display of the model's file edit suggestions
+\end{itemize}
+
+In the following, components of interest are looked at in more detail.
+
+\subsubsection{Sidebar}
+
+The sidebar is implemented using two separate Neovim windows: a large main window displaying the model's output and a smaller input window below for the user prompt. This design allows for a dedicated space to view streamed responses from the model without interfering with the rest of the editing environment.
+
+The sidebar supports real-time interaction with the local LLM. User input is sent to the backend when the \texttt{Enter} key is pressed, and responses from the model are streamed line by line into the main output window. This streaming behavior provides immediate feedback and enables the user to start reading the response before the model has finished generating it.
+
+The sidebar, specifically the user input, is also used to execute most other, non generation, operations. It supports the following commands:
+
+\begin{itemize}
+    \item /health - This calls the API /health endpoint to check whether the backend is alive
+    \item /session - This opens a popup to select a different session or create a new one entirely
+    \item /delete - This opens another popup, where the user can select sessions to be deleted
+    \item /model - This opens a popup, where the user can select a model to use for generation
+    \item /removeModel - This is used to remove a certain model from disk
+\end{itemize}
+
+All of these commands correspond to the API endpoints described earlier.
+
+\subsubsection{File Handling}
+
+The plugin allows the model to receive file references directly in the prompt using the syntax:
+
+\begin{verbatim}
+[file_name]
+\end{verbatim}
+
+To avoid specifying full paths every time, the plugin first searches for matching filenames starting from the project root, detected via the presence of a \texttt{.git} directory. If no match is found, it falls back to searching from the path of the currently active buffer. 
+
+When multiple candidates are found, the user is prompted to specify the correct path, which can be either absolute or relative to the working directory from which Neovim was launched. 
+
+Once identified, the plugin collects the filenames and their content and sends them to the model. Importantly, file content is not stored in the session history to avoid polluting it; local LLMs, typically in the 4–12B parameter range, can suffer a significant drop in response quality if large code blocks (e.g., 200 lines) are included directly in the conversation history.
+
+As such, for follow up prompts (unless the model output included all relevant parts again), the user might have to reference the same file again.
+
+\subsubsection{Review} 
+
+There is also another, special command : 
+\begin{verbatim}
+    /code
+\end{verbatim}
+
+It itself requires at least one file reference to work.
+
+This then does not trigger the standard plain text generation from the backend, but the code edit described earlier.
+
+Once the model is finished generating, a popup window will appear.
+
+This window:
+\begin{itemize}
+    \item Renders the target file(s).
+    \item Renders proposed edits in red and green highlighting for deletion and insertion respectively.
+    \item allows the user to walk through the list of proposed edits and approve or reject them one by one
+    \item Writes approved edits to the actual target file.
+\end{itemize}
+
+This can be used to more efficiently use LLMs to directly manipulate files, instead of always having to copy and paste things around.
+
+\texttt{IMPORTANT:} Note that the highlighting of proposed changes in the review popup is currently imperfect. While all edits are still applied correctly, the visual representation of insertions and deletions may occasionally be inconsistent. This will be addressed in future improvements. Most models this has been tested with also seem to have trouble with the structure of these edits, leading to incorrect proposed edits. Further work will primarily be about this.
+
+
+
+%
+% ---- Bibliography ----
+%
+% BibTeX users should specify bibliography style 'splncs04'.
+% References will then be sorted and formatted in the correct style.
+%
+% \bibliographystyle{splncs04}
+% \bibliography{mybibliography}
+%
+\begin{thebibliography}{8}
+\bibitem{ref_article1}
+Author, F.: Article title. Journal \textbf{2}(5), 99--110 (2016)
+
+\bibitem{ref_lncs1}
+Author, F., Author, S.: Title of a proceedings paper. In: Editor,
+F., Editor, S. (eds.) CONFERENCE 2016, LNCS, vol. 9999, pp. 1--13.
+Springer, Heidelberg (2016). \doi{10.10007/1234567890}
+
+\bibitem{ref_book1}
+Author, F., Author, S., Author, T.: Book title. 2nd edn. Publisher,
+Location (1999)
+
+\bibitem{ref_proc1}
+Author, A.-B.: Contribution title. In: 9th International Proceedings
+on Proceedings, pp. 1--2. Publisher, Location (2010)
+
+\bibitem{ref_url1}
+LNCS Homepage, \url{http://www.springer.com/lncs}, last accessed 2023/10/25
+\end{thebibliography}
+\end{document}
