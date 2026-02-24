@@ -1,5 +1,3 @@
-[![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/nkxJlVK3)
-
 ## What is this?
 
 This is a project that combines Docker, OLLAMA backend, and an Astrovim plugin for Neovim (NVIM). The main goal is to create a local AI assistant integrated directly into your coding environment. With this setup, you can run OLLAMA through Docker locally, allowing it to function as an always-available language model within your NVIM editor.
@@ -39,22 +37,27 @@ This requires [Astrovim](https://astronvim.com/) to be already installed on your
 As this repository is currently not public, manual installation of the plugin into astrovim is required for now.
 
 The subfolder `nvim-llm/` contains the entire plugin.
-```bash
-# move into astrovim manually
-mv nvim-llm/ ~/.config/nvim/lua/plugins/nvim-llm
-```
 
-Now, source the plugin in your `init.lua` or `plugins.lua`:
-
+Source the plugin by creating a new file `~/.config/nvim/lua/plugins/nvim-llm.lua`:
 ```lua
-require("nvim-llm").setup({
-  -- optional config
-})
+---@type LazySpec
+return {
+  {
+    dir = vim.fn.expand("~/path/to/project-Ludraaa/nvim-llm"),
+    config = function()
+      require("nvim-llm").setup({
+        -- optional config
+      })
+    end,
+  },
+}
 ```
+
+Replace `~/path/to/project-Ludraaa` with the actual path where you cloned the repository.
 
 After restarting, you should now have access to this plugin.
 
-Try pulling up the sidebar using (default): `<Space> l m`
+To verify, try pulling up the sidebar using (default): `<Space> l m`
 
 ## First steps
 

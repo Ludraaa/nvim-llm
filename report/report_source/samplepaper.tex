@@ -315,6 +315,66 @@ This can be used to more efficiently use LLMs to directly manipulate files, inst
 
 \texttt{IMPORTANT:} Note that the highlighting of proposed changes in the review popup is currently imperfect. While all edits are still applied correctly, the visual representation of insertions and deletions may occasionally be inconsistent. This will be addressed in future improvements. Most models this has been tested with also seem to have trouble with the structure of these edits, leading to incorrect proposed edits. Further work will primarily be about this.
 
+\section{Conclusion}
+
+This project demonstrated the design and implementation of a fully local,
+containerized LLM chat system that integrates model inference,
+session management, and a text editor frontend into a cohesive
+architecture. By separating concerns into a Dockerized backend and a
+Neovim-based plugin frontend, the system achieves modularity,
+reproducibility, and extensibility while maintaining full data
+sovereignty.
+
+The backend successfully encapsulates model execution through Ollama
+and exposes a structured REST interface for interaction and session
+handling. Persistent storage via mounted host volumes ensures that both
+model artifacts and conversation histories remain intact across
+container restarts. The AstroVim plugin provides a lightweight yet
+powerful interface for interactive usage, supporting streamed
+responses, session switching, model management, and structured code
+editing workflows.
+
+The implementation confirms that locally hosted LLM systems are viable
+for interactive development workflows on consumer-grade hardware.
+Furthermore, the service-oriented architecture ensures that additional
+interfaces or extensions can be integrated without fundamental
+structural changes. The resulting system forms a stable foundation for
+controlled experimentation with local language models.
+
+\subsection{Future Work}
+
+While the current implementation is functional and modular, several
+areas offer potential for improvement and extension.
+
+First, the structured code-editing workflow requires further refinement.
+Many local models struggle to consistently adhere to the required JSON
+schema for edit suggestions. Future work may involve stricter schema
+validation, automated correction mechanisms, or fine-tuning prompts to
+increase structural reliability. Additionally, improving the visual
+diff rendering in the review popup would enhance usability and reduce
+ambiguity during edit approval.
+
+Second, benchmarking capabilities could be integrated to evaluate model
+performance across different tasks, including response latency, memory
+usage, and output quality. Such metrics would allow systematic
+comparison between locally hosted models and guide model selection for
+specific use cases.
+
+Third, the architecture naturally lends itself to additional frontends.
+A web-based user interface or a standalone desktop application could be
+implemented using the same REST API, increasing accessibility without
+altering backend logic.
+
+Further enhancements may include authentication mechanisms for secure
+multi-user deployment, improved file-context handling for large
+projects, caching strategies for frequently accessed sessions, and
+support for additional model runtimes beyond Ollama.
+
+Overall, the presented system establishes a flexible and extensible
+foundation. Future development can focus on robustness, usability, and
+evaluation, transforming the prototype into a mature local AI
+interaction platform.
+
 
 \section*{Topics}
 
@@ -351,23 +411,49 @@ This can be used to more efficiently use LLMs to directly manipulate files, inst
 % \bibliography{mybibliography}
 %
 \begin{thebibliography}{8}
-\bibitem{ref_article1}
-Author, F.: Article title. Journal \textbf{2}(5), 99--110 (2016)
 
-\bibitem{ref_lncs1}
-Author, F., Author, S.: Title of a proceedings paper. In: Editor,
-F., Editor, S. (eds.) CONFERENCE 2016, LNCS, vol. 9999, pp. 1--13.
-Springer, Heidelberg (2016). \doi{10.10007/1234567890}
+\bibitem{mistral7b}
+Jiang, A.Q., Sablayrolles, A., Mensch, A., Bamford, C., Chaplot, D.S.,
+de~las~Casas, D., Bressand, F., Lengyel, G., Lample, G., Saulnier, L.,
+Renard~Lavaud, L., et al.:
+Mistral 7B.
+arXiv preprint arXiv:2310.06825 (2023)
 
-\bibitem{ref_book1}
-Author, F., Author, S., Author, T.: Book title. 2nd edn. Publisher,
-Location (1999)
+\bibitem{ollama}
+Ollama:
+Ollama: Run large language models locally.
+Software documentation (2024)
 
-\bibitem{ref_proc1}
-Author, A.-B.: Contribution title. In: 9th International Proceedings
-on Proceedings, pp. 1--2. Publisher, Location (2010)
+\bibitem{ollama_structured}
+Ollama:
+Structured Outputs in Ollama.
+Software documentation (2024)
 
-\bibitem{ref_url1}
-LNCS Homepage, \url{http://www.springer.com/lncs}, last accessed 2023/10/25
+\bibitem{merkel2014docker}
+Merkel, D.:
+Docker: Lightweight Linux containers for consistent development and deployment.
+Linux Journal 2014(239) (2014)
+
+\bibitem{fastapi}
+Ramírez, S.:
+FastAPI: A modern, fast web framework for building APIs with Python.
+Software documentation (2020)
+
+\bibitem{neovim}
+Neovim Contributors:
+Neovim: Hyperextensible Vim-based text editor.
+Software project (2015--2025)
+
+\bibitem{astrovim}
+AstroNvim Community:
+AstroVim: A Neovim configuration focused on extensibility and usability.
+Software project (2023--2025)
+
+\bibitem{springer}
+Springer:
+LNCS Homepage.
+\url{https://www.springer.com/lncs}
+
 \end{thebibliography}
+
 \end{document}
